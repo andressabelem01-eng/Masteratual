@@ -1178,7 +1178,18 @@ function salvarCliente(){
   document.getElementById('cli-busca-wrap').classList.add('hidden');
   document.getElementById('cli-sucesso').classList.remove('hidden');
 }
-function copiarCodCli(){const cod=document.getElementById('cli-suc-cod').textContent.replace('#','').trim();if(!cod||cod==='—'){toast('Nenhum código para copiar');return;}copiar(cod,'Código #'+cod+' copiado!');setTimeout(()=>setMod('venda'),300);resetCliSucesso();}
+function copiarCodCli(){
+  const cod=document.getElementById('cli-suc-cod').textContent.replace('#','').trim();
+  if(!cod||cod==='—'){toast('Nenhum código para copiar');return;}
+  copiar(cod,'Código #'+cod+' copiado!');
+  resetCliSucesso();
+  setMod('venda');
+  // Preencher o campo de código na venda automaticamente
+  setTimeout(()=>{
+    const campoCod=document.getElementById('v-cli-cod');
+    if(campoCod){campoCod.value=cod;buscarCliVenda(cod);}
+  },200);
+}
 function resetCliSucesso(){['nc-nome','nc-tel','nc-nasc','nc-bairro','nc-end','nc-indicado','nc-obs'].forEach(id=>document.getElementById(id).value='');document.getElementById('nc-tipo').value='';document.getElementById('nc-canal').value='';document.getElementById('cli-busca-wrap').classList.remove('hidden');document.getElementById('cli-sucesso').classList.add('hidden');setCliTab('novo');atualizarProxCod();}
 
 // ══════════ HISTÓRICO ══════════
@@ -1551,21 +1562,12 @@ async function carregarDoSheets(){
 
 async function enviarParaSheets(tipo, dados){
   try{
-    // Usa GET com parâmetros para evitar problemas de CORS com arquivos locais
-    const payload = encodeURIComponent(JSON.stringify({tipo,...dados}));
-    const url = APPS_SCRIPT_URL + '?acao=salvar&dados=' + payload;
-    // Técnica: usar fetch com no-cors para POST, e imagem como fallback
-    try{
-      await fetch(APPS_SCRIPT_URL, {
-        method:'POST',
-        mode:'no-cors',
-        body: JSON.stringify({tipo,...dados})
-      });
-    } catch(e1){
-      // Fallback: usar um img tag para disparar o GET
-      const img = new Image();
-      img.src = url;
-    }
+    await fetch(APPS_SCRIPT_URL, {
+      method:'POST',
+      mode:'no-cors',
+      headers:{'Content-Type':'text/plain'},
+      body: JSON.stringify({tipo,...dados})
+    });
   }catch(e){
     console.log('Erro ao enviar:',e);
   }
