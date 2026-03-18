@@ -1562,12 +1562,10 @@ async function carregarDoSheets(){
 
 async function enviarParaSheets(tipo, dados){
   try{
-    await fetch(APPS_SCRIPT_URL, {
-      method:'POST',
-      mode:'no-cors',
-      headers:{'Content-Type':'text/plain'},
-      body: JSON.stringify({tipo,...dados})
-    });
+    // Usar GET com parâmetro — funciona sem restrições de CORS
+    const payload = JSON.stringify({tipo,...dados});
+    const url = APPS_SCRIPT_URL + '?acao=post&dados=' + encodeURIComponent(payload);
+    await fetch(url, {method:'GET', mode:'no-cors'});
   }catch(e){
     console.log('Erro ao enviar:',e);
   }
