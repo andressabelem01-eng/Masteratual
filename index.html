@@ -1508,54 +1508,77 @@ async function carregarDoSheets(){
   try{
     sincronizando=true;
     mostrarCarregando(true);
-    const res=await fetch(APPS_SCRIPT_URL+'?tipo=tudo',{
-      method:'GET',
-      mode:'cors',
-    });
+    const res=await fetch(APPS_SCRIPT_URL+'?tipo=tudo');
+    if(!res.ok) throw new Error('Erro HTTP '+res.status);
     const dados=await res.json();
 
-    // VENDAS — mesclar: Sheets é a fonte da verdade
-    if(dados.vendas && dados.vendas.length>=0){
-      vendas=dados.vendas.map(v=>({...v,
+    // VENDAS — só atualiza se Sheets tiver dados
+    if(dados.vendas && dados.vendas.length>0){
+      const vSheets=dados.vendas.map(v=>({...v,
         id:Number(v.id)||v.id,
-        qtd:Number(v.qtd),preco:Number(v.preco),
-        desc:Number(v.desc)||0,total:Number(v.total),
+        qtd:Number(v.qtd)||0,preco:Number(v.preco)||0,
+        desc:Number(v.desc)||0,total:Number(v.total)||0,
         vPix:Number(v.vPix)||0,vDin:Number(v.vDin)||0,
         vCred:Number(v.vCred)||0,vDeb:Number(v.vDeb)||0,
         vFiad:Number(v.vFiad)||0
       }));
+      // Mesclar: pegar todos do Sheets + locais que ainda não foram
+      const idsSheets=new Set(vSheets.map(v=>String(v.id)));
+      const apenasLocais=vendas.filter(v=>!idsSheets.has(String(v.id)));
+      vendas=[...vSheets,...apenasLocais];
       sv('vendas',vendas);
     }
-
-    // CLIENTES — mesclar: adicionar os que não existem localmente
-    if(dados.clientes && dados.clientes.length>0){
-      const clientesSheets=dados.clientes.map(cl=>({...cl,codigo:Number(cl.codigo)}));
-      // Manter clientes locais que ainda não foram para o Sheets
-      const idsSheets=new Set(clientesSheets.map(cl=>cl.codigo));
-      const apenasLocais=clientes.filter(cl=>!idsSheets.has(cl.codigo));
-      clientes=[...clientesSheets,...apenasLocais];
-      sv('clientes',clientes);
+    // Se Sheets estiver vazio mas local tem dados, envia locais pro Sheets
+    else if(vendas.length>0){
+      vendas.forEach(v=>enviarParaSheets('venda',{...v,editando:false}));
     }
 
-    // ESTOQUE — sempre usa o do Sheets (mais recente)
+    // CLIENTES — só atualiza se Sheets tiver dados
+    if(dados.clientes && dados.clientes.length>0){
+      const clSheets=dados.clientes.map(cl=>({...cl,codigo:Number(cl.codigo)}));
+      const codsSheets=new Set(clSheets.map(cl=>cl.codigo));
+      const apenasLocais=clientes.filter(cl=>!codsSheets.has(cl.codigo));
+      clientes=[...clSheets,...apenasLocais];
+      sv('clientes',clientes);
+    }
+    // Se Sheets vazio mas local tem dados, envia
+    else if(clientes.length>0){
+      clientes.forEach(cl=>enviarParaSheets('cliente',cl));
+    }
+
+    // ESTOQUE — só atualiza se Sheets tiver valores
     if(dados.estoque){
-      estoque={
+      const est={
         cheios:Number(dados.estoque.cheios)||0,
         vazios:Number(dados.estoque.vazios)||0,
         comodato:Number(dados.estoque.comodato)||0
       };
-      sv('estoque',estoque);
+      // Só substitui se tiver algum valor no Sheets
+      if(est.cheios>0||est.vazios>0||est.comodato>0){
+        estoque=est;
+        sv('estoque',estoque);
+      } else if(estoque.cheios>0||estoque.vazios>0||estoque.comodato>0){
+        // Sheets vazio mas local tem dados — envia pro Sheets
+        enviarParaSheets('estoque',estoque);
+      }
     }
 
-    // USUÁRIOS — carregar do Sheets e mesclar com locais
+    // USUÁRIOS — mesclar Sheets + locais
     if(dados.usuarios && dados.usuarios.length>0){
-      const usersSheets=dados.usuarios;
-      const usersLocal=JSON.parse(localStorage.getItem('mg_usuarios')||'[]');
-      // Mesclar: Sheets tem prioridade, mas manter locais que não estão no Sheets
-      const nomesSheeets=new Set(usersSheets.map(u=>u.nome.toLowerCase()));
-      const apenasLocais=usersLocal.filter(u=>!nomesSheeets.has(u.nome.toLowerCase()));
-      USUARIOS=[...usersSheets,...apenasLocais];
+      const uSheets=dados.usuarios;
+      const uLocal=JSON.parse(localStorage.getItem('mg_usuarios')||'[]');
+      const nomesS=new Set(uSheets.map(u=>u.nome.toLowerCase()));
+      const apenasLocais=uLocal.filter(u=>!nomesS.has(u.nome.toLowerCase()));
+      USUARIOS=[...uSheets,...apenasLocais];
       localStorage.setItem('mg_usuarios',JSON.stringify(USUARIOS));
+    }
+    // Se Sheets vazio mas local tem usuários, envia
+    else{
+      const uLocal=JSON.parse(localStorage.getItem('mg_usuarios')||'[]');
+      if(uLocal.length>0){
+        USUARIOS=uLocal;
+        enviarParaSheets('usuarios',{lista:USUARIOS});
+      }
     }
 
     sincronizando=false;
@@ -1564,8 +1587,7 @@ async function carregarDoSheets(){
   }catch(e){
     sincronizando=false;
     mostrarCarregando(false);
-    // Não apaga dados locais em caso de erro
-    toast('⚠️ Offline — dados locais preservados');
+    toast('⚠️ Sem conexão — dados locais mantidos');
   }
 }
 
