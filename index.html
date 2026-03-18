@@ -1300,7 +1300,8 @@ function salvarUsuario(){
   if(!editando&&USUARIOS.find(u=>u.nome.toLowerCase()===nome.toLowerCase())){toast('Usuário já existe');return;}
   if(editando)USUARIOS[Number(editando)]={nome,senha,perfil};else USUARIOS.push({nome,senha,perfil});
   localStorage.setItem('mg_usuarios',JSON.stringify(USUARIOS));
-  USUARIOS=JSON.parse(localStorage.getItem('mg_usuarios')); // recarregar para garantir
+  USUARIOS=JSON.parse(localStorage.getItem('mg_usuarios'));
+  enviarParaSheets('usuarios',{lista:USUARIOS});
   cancelarEdicaoUsr();renderUsuarios();toast(editando?'Usuário atualizado!':'Usuário criado!');
 }
 function editarUsuario(idx){
@@ -1312,7 +1313,7 @@ function editarUsuario(idx){
 function excluirUsuario(idx){
   if(USUARIOS[idx].nome===usuarioAtual?.nome){toast('Não pode excluir seu próprio usuário');return;}
   if(!confirm('Excluir "'+USUARIOS[idx].nome+'"?'))return;
-  USUARIOS.splice(idx,1);localStorage.setItem('mg_usuarios',JSON.stringify(USUARIOS));USUARIOS=JSON.parse(localStorage.getItem('mg_usuarios'));renderUsuarios();toast('Excluído');
+  USUARIOS.splice(idx,1);localStorage.setItem('mg_usuarios',JSON.stringify(USUARIOS));USUARIOS=JSON.parse(localStorage.getItem('mg_usuarios'));enviarParaSheets('usuarios',{lista:USUARIOS});renderUsuarios();toast('Excluído');
 }
 function cancelarEdicaoUsr(){
   document.getElementById('usr-nome').value='';document.getElementById('usr-senha').value='';document.getElementById('usr-perfil').value='colab';document.getElementById('usr-editando').value='';
@@ -1546,8 +1547,16 @@ async function carregarDoSheets(){
       sv('estoque',estoque);
     }
 
-    // USUÁRIOS — nunca sobrescrever! Ficam só no localStorage de cada celular
-    // (cada celular gerencia seus próprios usuários)
+    // USUÁRIOS — carregar do Sheets e mesclar com locais
+    if(dados.usuarios && dados.usuarios.length>0){
+      const usersSheets=dados.usuarios;
+      const usersLocal=JSON.parse(localStorage.getItem('mg_usuarios')||'[]');
+      // Mesclar: Sheets tem prioridade, mas manter locais que não estão no Sheets
+      const nomesSheeets=new Set(usersSheets.map(u=>u.nome.toLowerCase()));
+      const apenasLocais=usersLocal.filter(u=>!nomesSheeets.has(u.nome.toLowerCase()));
+      USUARIOS=[...usersSheets,...apenasLocais];
+      localStorage.setItem('mg_usuarios',JSON.stringify(USUARIOS));
+    }
 
     sincronizando=false;
     mostrarCarregando(false);
@@ -1562,9 +1571,8 @@ async function carregarDoSheets(){
 
 async function enviarParaSheets(tipo, dados){
   try{
-    // Usar GET com parâmetro — funciona sem restrições de CORS
     const payload = JSON.stringify({tipo,...dados});
-    const url = APPS_SCRIPT_URL + '?acao=post&dados=' + encodeURIComponent(payload);
+    const url = APPS_SCRIPT_URL + '?payload=' + encodeURIComponent(payload);
     await fetch(url, {method:'GET', mode:'no-cors'});
   }catch(e){
     console.log('Erro ao enviar:',e);
